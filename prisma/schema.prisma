@@ -1,0 +1,336 @@
+generator client {
+  provider = "prisma-client"
+  output   = "../src/generated/prisma"
+}
+
+datasource db {
+  provider = "postgresql"
+}
+
+enum Role {
+  WORKER
+  COMPANY
+  ADMIN
+}
+
+enum UserStatus {
+  ACTIVE
+  BLOCKED
+}
+
+enum WorkCategory {
+  GARCOM
+  AUXILIAR_COZINHA
+  EVENTOS
+  CARGA_DESCARGA
+  LIMPEZA
+  AJUDANTE_OBRA
+  PROMOTOR_VENDAS
+  ATENDIMENTO
+  ENTREGAS
+  OUTROS
+}
+
+enum Availability {
+  MANHA
+  TARDE
+  NOITE
+  MADRUGADA
+  QUALQUER_HORARIO
+}
+
+enum JobStatus {
+  PUBLISHED
+  PAUSED
+  CLOSED
+  ARCHIVED
+  CANCELLED
+}
+
+enum ApplicationStatus {
+  PENDING
+  APPROVED
+  REJECTED
+  WITHDRAWN
+  CANCELLED
+}
+
+enum WorkStatus {
+  SCHEDULED
+  IN_PROGRESS
+  COMPLETED
+  CANCELLED
+}
+
+enum NotificationType {
+  APPLICATION_SUBMITTED
+  APPLICATION_APPROVED
+  APPLICATION_REJECTED
+  APPLICATION_WITHDRAWN
+  JOB_STARTED
+  JOB_COMPLETED
+  JOB_CANCELLED
+  NEW_MESSAGE
+  REVIEW_RECEIVED
+  NEW_JOB_MATCH
+  ACCOUNT_BLOCKED
+  ACCOUNT_UNBLOCKED
+  REPORT_RESOLVED
+}
+
+enum ReportTargetType {
+  USER
+  JOB
+  REVIEW
+  MESSAGE
+}
+
+enum ReportStatus {
+  OPEN
+  REVIEWING
+  RESOLVED
+  DISMISSED
+}
+
+model User {
+  id           String     @id @default(cuid())
+  email        String     @unique
+  passwordHash String
+  name         String
+  phone        String
+  avatarUrl    String?
+  role         Role
+  status       UserStatus @default(ACTIVE)
+  createdAt    DateTime   @default(now())
+  updatedAt    DateTime   @updatedAt
+
+  workerProfile  WorkerProfile?
+  companyProfile CompanyProfile?
+
+  notifications   Notification[]
+  sentMessages    Message[]      @relation("MessageSender")
+  reviewsWritten  Review[]       @relation("ReviewAuthor")
+  reportsFiled    Report[]       @relation("ReportReporter")
+  reportsAgainst  Report[]       @relation("ReportTargetUser")
+  resolvedReports Report[]       @relation("ReportResolvedBy")
+
+  @@index([role])
+  @@map("users")
+}
+
+model WorkerProfile {
+  id                 String       @id @default(cuid())
+  userId             String       @unique
+  user               User         @relation(fields: [userId], references: [id], onDelete: Cascade)
+  cpf                String       @unique
+  address            String
+  city               String
+  state              String?
+  category           WorkCategory
+  availability       Availability
+  bio                String?
+  ratingAvg          Float        @default(0)
+  ratingCount        Int          @default(0)
+  completedJobsCount Int          @default(0)
+  createdAt          DateTime     @default(now())
+  updatedAt          DateTime     @updatedAt
+
+  applications    Application[]
+  works           Work[]
+  reviewsReceived Review[]       @relation("ReviewWorker")
+  conversations   Conversation[]
+
+  @@index([city])
+  @@index([category])
+  @@map("worker_profiles")
+}
+
+model CompanyProfile {
+  id          String   @id @default(cuid())
+  userId      String   @unique
+  user        User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  companyName String
+  document    String   @unique
+  address     String
+  city        String
+  state       String?
+  description String?
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+
+  jobs          Job[]
+  works         Work[]
+  reviewsGiven  Review[]       @relation("ReviewCompany")
+  conversations Conversation[]
+
+  @@index([city])
+  @@map("company_profiles")
+}
+
+model Job {
+  id           String         @id @default(cuid())
+  companyId    String
+  company      CompanyProfile @relation(fields: [companyId], references: [id], onDelete: Cascade)
+  title        String
+  category     WorkCategory
+  description  String
+  date         DateTime
+  startTime    String
+  endTime      String
+  address      String
+  city         String
+  state        String?
+  paymentValue Decimal        @db.Decimal(10, 2)
+  paymentInfo  String?
+  positions    Int            @default(1)
+  dressCode    String?
+  requirements String[]       @default([])
+  minAge       Int?
+  status       JobStatus      @default(PUBLISHED)
+  createdAt    DateTime       @default(now())
+  updatedAt    DateTime       @updatedAt
+
+  applications  Application[]
+  works         Work[]
+  conversations Conversation[]
+
+  @@index([status, city])
+  @@index([status, category])
+  @@index([status, date])
+  @@map("jobs")
+}
+
+model Application {
+  id        String            @id @default(cuid())
+  jobId     String
+  job       Job               @relation(fields: [jobId], references: [id], onDelete: Cascade)
+  workerId  String
+  worker    WorkerProfile     @relation(fields: [workerId], references: [id], onDelete: Cascade)
+  status    ApplicationStatus @default(PENDING)
+  message   String?
+  appliedAt DateTime          @default(now())
+  decidedAt DateTime?
+  updatedAt DateTime          @updatedAt
+
+  work         Work?
+  conversation Conversation?
+
+  @@unique([jobId, workerId])
+  @@index([workerId, status])
+  @@index([jobId, status])
+  @@map("applications")
+}
+
+model Work {
+  id            String         @id @default(cuid())
+  applicationId String         @unique
+  application   Application    @relation(fields: [applicationId], references: [id], onDelete: Cascade)
+  jobId         String
+  job           Job            @relation(fields: [jobId], references: [id], onDelete: Cascade)
+  workerId      String
+  worker        WorkerProfile  @relation(fields: [workerId], references: [id], onDelete: Cascade)
+  companyId     String
+  company       CompanyProfile @relation(fields: [companyId], references: [id], onDelete: Cascade)
+  status        WorkStatus     @default(SCHEDULED)
+  paymentValue  Decimal        @db.Decimal(10, 2)
+  scheduledDate DateTime
+  startedAt     DateTime?
+  completedAt   DateTime?
+  cancelledAt   DateTime?
+  cancelReason  String?
+  createdAt     DateTime       @default(now())
+  updatedAt     DateTime       @updatedAt
+
+  review Review?
+
+  @@index([workerId, status])
+  @@index([companyId, status])
+  @@map("works")
+}
+
+model Review {
+  id        String         @id @default(cuid())
+  workId    String         @unique
+  work      Work           @relation(fields: [workId], references: [id], onDelete: Cascade)
+  authorId  String
+  author    User           @relation("ReviewAuthor", fields: [authorId], references: [id], onDelete: Cascade)
+  companyId String
+  company   CompanyProfile @relation("ReviewCompany", fields: [companyId], references: [id], onDelete: Cascade)
+  workerId  String
+  worker    WorkerProfile  @relation("ReviewWorker", fields: [workerId], references: [id], onDelete: Cascade)
+  rating    Int
+  comment   String?
+  createdAt DateTime       @default(now())
+
+  @@index([workerId])
+  @@map("reviews")
+}
+
+model Conversation {
+  id            String         @id @default(cuid())
+  jobId         String
+  job           Job            @relation(fields: [jobId], references: [id], onDelete: Cascade)
+  applicationId String         @unique
+  application   Application    @relation(fields: [applicationId], references: [id], onDelete: Cascade)
+  companyId     String
+  company       CompanyProfile @relation(fields: [companyId], references: [id], onDelete: Cascade)
+  workerId      String
+  worker        WorkerProfile  @relation(fields: [workerId], references: [id], onDelete: Cascade)
+  createdAt     DateTime       @default(now())
+  updatedAt     DateTime       @updatedAt
+
+  messages Message[]
+
+  @@index([companyId])
+  @@index([workerId])
+  @@map("conversations")
+}
+
+model Message {
+  id             String       @id @default(cuid())
+  conversationId String
+  conversation   Conversation @relation(fields: [conversationId], references: [id], onDelete: Cascade)
+  senderId       String
+  sender         User         @relation("MessageSender", fields: [senderId], references: [id], onDelete: Cascade)
+  content        String
+  readAt         DateTime?
+  createdAt      DateTime     @default(now())
+
+  @@index([conversationId, createdAt])
+  @@map("messages")
+}
+
+model Notification {
+  id        String           @id @default(cuid())
+  userId    String
+  user      User             @relation(fields: [userId], references: [id], onDelete: Cascade)
+  type      NotificationType
+  title     String
+  message   String
+  link      String?
+  read      Boolean          @default(false)
+  createdAt DateTime         @default(now())
+
+  @@index([userId, read])
+  @@map("notifications")
+}
+
+model Report {
+  id             String           @id @default(cuid())
+  reporterId     String
+  reporter       User             @relation("ReportReporter", fields: [reporterId], references: [id], onDelete: Cascade)
+  targetType     ReportTargetType
+  targetUserId   String?
+  targetUser     User?            @relation("ReportTargetUser", fields: [targetUserId], references: [id], onDelete: SetNull)
+  targetId       String
+  reason         String
+  status         ReportStatus     @default(OPEN)
+  resolvedById   String?
+  resolvedBy     User?            @relation("ReportResolvedBy", fields: [resolvedById], references: [id], onDelete: SetNull)
+  resolutionNote String?
+  createdAt      DateTime         @default(now())
+  updatedAt      DateTime         @updatedAt
+
+  @@index([status])
+  @@map("reports")
+}
